@@ -116,6 +116,14 @@
   .ico.add[data-on="1"] {
     background: var(--f-fx); border-color: var(--f-fx); color: #0C1405; font-weight: 700;
   }
+  /* 연주 녹음 중 — 시간이 올라가는 빨간 버튼. 깜빡임으로 '지금 녹음 중'을 알린다 */
+  .ico.take { font-variant-numeric: tabular-nums; }
+  .ico.take[data-on="1"] {
+    background: var(--bad); border-color: var(--bad); color: #240809; font-weight: 700;
+    animation: takeblink 1.2s ease-in-out infinite;
+  }
+  @keyframes takeblink { 50% { background: #B8414A; border-color: #B8414A; } }
+  @media (prefers-reduced-motion: reduce) { .ico.take[data-on="1"] { animation: none; } }
 
   /* 입력 레벨 — 마이크가 살아 있는지 눈으로 보이게 */
   .meter {
@@ -442,6 +450,9 @@
   .edit .ico[data-on="1"] { background: var(--focus); border-color: var(--focus); color: #04141A; font-weight: 700; }
   .edit .hint { font-size: 0.82rem; color: var(--ink-dim); }
   .edit .big { font-family: var(--mono); font-size: 1.05rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .take-box { width: min(34rem, 100%); }
+  .take-box .wave { height: 5.5rem; cursor: default; touch-action: auto; }
+  .ico[data-confirm="1"] { border-color: var(--warn); color: var(--warn); }
 
   /* ── 시트 ─────────────────────────────────────────── */
   .scrim {
@@ -555,6 +566,16 @@
   @media (max-width: 43.99rem), (max-aspect-ratio: 5/4) { .scene-buttons { display: flex; } }
   .mix-row { border-top: 1px solid var(--rule); padding-top: .5rem; margin-top: .5rem; }
   .edit-box { max-height: 95dvh; overflow-y: auto; }
+  /* 휴대폰 폭에서는 위쪽 막대에 버튼 여섯 개가 다 안 들어간다.
+     설정(⚙)이 화면 밖으로 밀리지 않게 이름표를 숨기고 간격을 줄인다.
+     덕분에 '칸을 누르세요' 같은 안내 문구가 들어갈 자리도 생긴다. */
+  @media (max-width: 30rem) {
+    .topbar .brand { display: none; }
+    .topbar { gap: 0.3rem; padding-left: 0.45rem; padding-right: 0.45rem; }
+  }
+  @media (max-width: 23rem) {             /* 360px 대 작은 폰 */
+    .topbar .ico { min-width: 2.7rem; padding-left: 0.4rem; padding-right: 0.4rem; }
+  }
   @media (pointer: coarse) and (min-width: 44rem) and (min-aspect-ratio: 5/4) { .strip { height: auto; } }
 </style>
 
@@ -567,6 +588,7 @@
     <span class="meter" id="meter" hidden><i id="meterbar"></i></span>
     <button class="ico rec" id="rec" type="button" data-on="0" aria-label="녹음 준비">●</button>
     <button class="ico add" id="addmusic" type="button" data-on="0" aria-label="내 음악 넣기">음악</button>
+    <button class="ico take" id="take" type="button" data-on="0" aria-label="연주 녹음 시작">연주 녹음</button>
     <button class="ico" id="settings" type="button" aria-label="설정 열기">⚙</button>
   </header>
 
@@ -608,6 +630,29 @@
       <span class="grow"></span>
       <button class="ico" id="editok" type="button" data-on="1">이 부분 넣기</button>
     </div>
+  </div>
+</div>
+
+<div class="edit" id="takebox" hidden>
+  <div class="edit-box take-box" role="dialog" aria-labelledby="taketitle">
+    <div class="edit-top">
+      <span class="ttl grow" id="taketitle">연주 녹음 완료</span>
+      <button class="ico" id="takeclose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <canvas class="wave" id="takewave"></canvas>
+    <div class="edit-row">
+      <span class="big" id="takeinfo">0:00</span>
+      <span class="grow"></span>
+      <span class="hint" id="takesize"></span>
+    </div>
+    <div class="edit-row">
+      <button class="ico" id="takeplay" type="button">▶ 들어보기</button>
+      <button class="ico" id="takeagain" type="button">다시 하기</button>
+      <span class="grow"></span>
+      <button class="ico" id="takecell" type="button">칸에 넣기</button>
+      <button class="ico" id="takesave" type="button" data-on="1">저장하기</button>
+    </div>
+    <p class="hint" id="takehint">저장하기를 누르면 &lsquo;다운로드&rsquo; 폴더에 wav 파일로 저장돼요. 구글 클래스룸 과제에 그대로 올릴 수 있어요.</p>
   </div>
 </div>
 
@@ -1024,6 +1069,9 @@
     mixGate = ctx.createGain();
     master.connect(duck); duck.connect(comp); punch.connect(comp);
     wet.connect(verb); verb.connect(duck); comp.connect(mixGate); mixGate.connect(outGain);
+    /* 연주 녹음 중이면 새 배선에도 녹음 선을 꽂는다.
+       비상 정지(■)는 배선을 통째로 새로 깔기 때문에, 이게 없으면 녹음이 거기서 끊긴다. */
+    if (typeof takeTap !== "undefined" && takeTap && takeTap.context === ctx) mixGate.connect(takeTap);
     PARTS.forEach(function (key) {
       var p = { dry: ctx.createGain(), punch: ctx.createGain(), wet: ctx.createGain(), filter: ctx.createBiquadFilter(), kickFilter: ctx.createBiquadFilter() };
       p.filter.type = p.kickFilter.type = "lowpass";
@@ -2364,9 +2412,11 @@
       return;
     }
     if (placeArmed) {                      // 음악 넣을 칸을 고르는 중
+      var held = placeBuf;                 // 연주 녹음을 넣는 중이면 파일창이 필요 없다
       placeTarget = { r: r, c: c };
       disarmPlace();
-      pick();                              // 사용자 조작 흐름 안이라 파일 선택창이 열린다
+      if (held) { placeTarget = null; openEditor(held.buf, held.name, { r: r, c: c }); }
+      else pick();                         // 사용자 조작 흐름 안이라 파일 선택창이 열린다
       return;
     }
     if (armed) { startRec(r, c); return; }
@@ -3346,7 +3396,7 @@
   }
   function recNoteClear() {
     if (eraseOn) { recNote("지울 칸을 누르세요", "warn"); return; }
-    if (placeArmed) { recNote("음악을 넣을 칸을 누르세요", "ok"); return; }
+    if (placeArmed) { recNote(placeBuf ? "연주를 넣을 칸을 누르세요" : "음악을 넣을 칸을 누르세요", "ok"); return; }
     delete ttl.dataset.tone;
     ttl.textContent = (mode === "pack" && pack) ? pack.title : bank().name + " 소리";
   }
@@ -3408,14 +3458,20 @@
     requestAnimationFrame(meterLoop);
   }
 
-  function startRec(r, c) {
-    if (recorder || !micStream) return;
+  /* 브라우저마다 녹음할 수 있는 형식이 다르다 (크롬 webm, 사파리 mp4) */
+  function recMime() {
     var mime = "";
     ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]
       .some(function (m) {
         if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) { mime = m; return true; }
         return false;
       });
+    return mime;
+  }
+
+  function startRec(r, c) {
+    if (recorder || !micStream) return;
+    var mime = recMime();
     try {
       recorder = mime ? new MediaRecorder(micStream, { mimeType: mime })
                       : new MediaRecorder(micStream);
@@ -3487,11 +3543,272 @@
     armed ? disarmRec() : armRec();
   });
 
+  /* ═══════════════════════════════════════════════════════
+     11-2. 연주 녹음
+     앱에서 나는 소리 전부(패드·루프·효과·내 소리)를 그대로 받아 wav 로 남긴다.
+     마이크는 쓰지 않는다 — 교실 잡음이 안 들어가고 권한도 묻지 않는다.
+     소리 크기 조절과 상관없이 '소리 100'과 같은 크기로 받는다.
+     교실에서 스피커를 줄여 놓고 연주해도 파일은 제대로 나와야 하니까.
+     ═══════════════════════════════════════════════════════ */
+  var TAKE_MAX = 180;                      // 3분. 1분에 약 10MB
+  var TAKE_TAIL = 600;                     // 멈춘 뒤에도 잔향이 사라질 때까지 조금 더 받는다(ms)
+  var takeTap = null, takeDest = null, takeRec = null, takeChunks = [];
+  var takeStart = 0, takeTimer = null, takeStopping = false;
+  var takeResult = null, takeAudio = null, takeSeq = 0;
+  var takeBtn = $("take"), takeBox = $("takebox"), takeWaveEl = $("takewave");
+
+  function clock(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    return Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
+  }
+
+  /* 믹스 끝단(mixGate)에서 갈라 받는 선. 비상 정지로 배선이 새로 깔리면
+     buildMixGraph 가 새 mixGate 를 여기에 다시 꽂는다. */
+  function attachTakeTap() {
+    takeTap = ctx.createGain();
+    /* 녹음은 한 번 압축했다 푸는 과정에서 최대 음량이 1dB 가까이 튈 수 있다.
+       디제이 보드를 전부 틀어도 -1.3dB 였으니 10% 낮춰 여유를 둔다. */
+    takeTap.gain.value = OUTPUT_HEADROOM * 0.9;
+    mixGate.connect(takeTap);
+    return takeTap;
+  }
+  function detachTakeTap() {
+    if (takeTap) { try { takeTap.disconnect(); } catch (e) {} }
+    takeTap = null; takeDest = null;
+  }
+
+  /* 녹음 버튼을 누르고 연주를 시작하기까지의 빈 시간을 잘라내고,
+     앞뒤를 아주 짧게 페이드해 '딱' 소리를 없앤다.
+     아무 소리도 없으면 null — 빈 파일을 과제로 내는 일을 막는다. */
+  function trimTake(buf) {
+    var sr = buf.sampleRate, ch = buf.numberOfChannels, len = buf.length;
+    var TH = 0.003, peak = 0, first = -1, last = -1;
+    for (var c = 0; c < ch; c++) {
+      var d = buf.getChannelData(c);
+      for (var i = 0; i < len; i++) {
+        var v = Math.abs(d[i]);
+        if (v > peak) peak = v;
+        if (v > TH) {
+          if (first < 0 || i < first) first = i;
+          if (i > last) last = i;
+        }
+      }
+    }
+    if (peak < 0.002 || first < 0) return null;
+    var start = Math.max(0, first - Math.round(sr * 0.05));
+    var end = Math.min(len, last + Math.round(sr * 0.25));
+    var out = ctx.createBuffer(ch, end - start, sr);
+    var fin = Math.min(Math.round(sr * 0.005), out.length >> 1);
+    var fout = Math.min(Math.round(sr * 0.03), out.length >> 1);
+    for (var c2 = 0; c2 < ch; c2++) {
+      var src = buf.getChannelData(c2).subarray(start, end);
+      var dst = out.getChannelData(c2);
+      dst.set(src);
+      for (var a = 0; a < fin; a++) dst[a] *= a / fin;
+      for (var b = 0; b < fout; b++) dst[dst.length - 1 - b] *= b / fout;
+    }
+    return out;
+  }
+
+  function setTakeBtn(state, sec) {
+    if (state === "rec") {
+      takeBtn.dataset.on = "1";
+      takeBtn.textContent = "■ " + clock(sec);
+      takeBtn.setAttribute("aria-label", "연주 녹음 멈추기, " + clock(sec));
+    } else if (state === "busy") {
+      takeBtn.dataset.on = "1";
+      takeBtn.textContent = "마무리…";
+      takeBtn.disabled = true;
+    } else {
+      takeBtn.dataset.on = "0";
+      takeBtn.disabled = false;
+      takeBtn.textContent = "연주 녹음";
+      takeBtn.setAttribute("aria-label", "연주 녹음 시작");
+    }
+  }
+
+  function startTake() {
+    if (takeRec || !initAudio()) return;
+    wake();
+    if (!window.MediaRecorder || !ctx.createMediaStreamDestination) {
+      recNote("이 브라우저에서는 연주 녹음을 할 수 없어요", "bad");
+      setTimeout(function () { if (!armed && !placeArmed && !eraseOn) recNoteClear(); }, 3000);
+      return;
+    }
+    attachTakeTap();
+    takeDest = ctx.createMediaStreamDestination();
+    takeTap.connect(takeDest);
+    var mime = recMime();
+    try {
+      var opt = { audioBitsPerSecond: 192000 };
+      if (mime) opt.mimeType = mime;
+      takeRec = new MediaRecorder(takeDest.stream, opt);
+    } catch (e) {
+      detachTakeTap(); takeRec = null;
+      recNote("연주 녹음을 시작하지 못했어요", "bad");
+      setTimeout(function () { if (!armed && !placeArmed && !eraseOn) recNoteClear(); }, 2400);
+      return;
+    }
+    takeChunks = [];
+    takeStopping = false;
+    takeRec.ondataavailable = function (e) { if (e.data && e.data.size) takeChunks.push(e.data); };
+    takeRec.onstop = finishTake;
+    takeRec.start(1000);
+    takeStart = performance.now();
+    setTakeBtn("rec", 0);
+    takeTimer = setInterval(function () {
+      var sec = (performance.now() - takeStart) / 1000;
+      if (!takeStopping) setTakeBtn("rec", sec);
+      if (sec >= TAKE_MAX) stopTake(true);
+    }, 250);
+  }
+
+  function stopTake(auto) {
+    if (!takeRec || takeStopping) return;
+    takeStopping = true;
+    setTakeBtn("busy");
+    if (auto) recNote("3분이 되어 녹음을 멈췄어요", "warn");
+    var r = takeRec;
+    setTimeout(function () { try { r.stop(); } catch (e) { finishTake(); } }, TAKE_TAIL);
+  }
+
+  async function finishTake() {
+    clearInterval(takeTimer); takeTimer = null;
+    var type = (takeRec && takeRec.mimeType) || "audio/webm";
+    takeRec = null;
+    detachTakeTap();
+    var blob = new Blob(takeChunks, { type: type });
+    takeChunks = [];
+    setTakeBtn("idle");
+    var clear = function (ms) {
+      setTimeout(function () { if (!armed && !placeArmed && !eraseOn) recNoteClear(); }, ms);
+    };
+    if (!blob.size) { recNote("아무 소리도 녹음되지 않았어요", "warn"); clear(2800); return; }
+    try {
+      var raw = await ctx.decodeAudioData(await blob.arrayBuffer());
+      var buf = trimTake(raw);
+      if (!buf) {
+        recNote("아무 소리도 녹음되지 않았어요 — 녹음 중에 패드를 눌러 보세요", "warn");
+        clear(3200); return;
+      }
+      var d = new Date(), two = function (x) { return ("0" + x).slice(-2); };
+      takeSeq++;
+      takeResult = {
+        buf: buf,
+        wav: new Blob([wavFromBuffer(buf)], { type: "audio/wav" }),
+        name: "패드64-연주-" + two(d.getMonth() + 1) + two(d.getDate()) + "-" +
+              two(d.getHours()) + two(d.getMinutes()) + ".wav",
+        label: "연주" + takeSeq,
+        saved: false
+      };
+      if (!armed && !placeArmed && !eraseOn) recNoteClear();
+      openTakeBox();
+    } catch (e) {
+      recNote("녹음을 읽지 못했어요", "bad"); clear(2800);
+    }
+  }
+
+  function drawTakeWave(buf) {
+    var dpr = window.devicePixelRatio || 1;
+    var w = takeWaveEl.clientWidth || 500, h = takeWaveEl.clientHeight || 88;
+    takeWaveEl.width = Math.round(w * dpr); takeWaveEl.height = Math.round(h * dpr);
+    var g = takeWaveEl.getContext("2d"), W = takeWaveEl.width, H = takeWaveEl.height, mid = H / 2;
+    g.clearRect(0, 0, W, H);
+    var data = buf.getChannelData(0), per = data.length / W;
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--bad").trim() || "#FF6B6B";
+    for (var x = 0; x < W; x++) {
+      var lo = 0, hi = 0, from = Math.floor(x * per), to = Math.min(data.length, Math.floor((x + 1) * per));
+      for (var i = from; i < to; i++) { var v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      g.fillRect(x, mid - hi * mid * 0.95, 1, Math.max(1, (hi - lo) * mid * 0.95));
+    }
+  }
+
+  function openTakeBox() {
+    var t = takeResult;
+    $("taketitle").textContent = "연주 녹음 완료";
+    $("takeinfo").textContent = clock(t.buf.duration) + "  ·  " + t.buf.duration.toFixed(1) + "초";
+    $("takesize").textContent = "약 " + (t.wav.size / 1048576).toFixed(1) + "MB · wav";
+    $("takehint").textContent = "저장하기를 누르면 ‘다운로드’ 폴더에 wav 파일로 저장돼요. 구글 클래스룸 과제에 그대로 올릴 수 있어요.";
+    $("takesave").textContent = "저장하기";
+    unconfirm($("takeagain")); unconfirm($("takeclose"));
+    takeBox.hidden = false;
+    drawTakeWave(t.buf);
+  }
+
+  function stopTakeAudio() {
+    if (takeAudio) {
+      takeAudio.pause();
+      URL.revokeObjectURL(takeAudio.src);
+      takeAudio = null;
+    }
+    $("takeplay").textContent = "▶ 들어보기";
+  }
+
+  function closeTakeBox() {
+    stopTakeAudio();
+    takeBox.hidden = true;
+  }
+
+  /* 저장하지 않은 연주를 지우는 버튼은 두 번 눌러야 한다.
+     한 번 잘못 눌러 방금 한 멋진 연주가 사라지면 아이는 다시 못 친다. */
+  function unconfirm(btn) {
+    if (btn._confirmTimer) clearTimeout(btn._confirmTimer);
+    if (btn.dataset.label) btn.textContent = btn.dataset.label;
+    delete btn.dataset.confirm;
+  }
+  function confirmThen(btn, ask, action) {
+    if (!takeResult || takeResult.saved || btn.dataset.confirm === "1") {
+      unconfirm(btn); action(); return;
+    }
+    btn.dataset.label = btn.textContent;
+    btn.dataset.confirm = "1";
+    btn.textContent = ask;
+    btn._confirmTimer = setTimeout(function () { unconfirm(btn); }, 3000);
+  }
+
+  takeBtn.addEventListener("click", function () {
+    if (takeRec) stopTake(false); else startTake();
+  });
+  $("takeplay").addEventListener("click", function () {
+    if (!takeResult) return;
+    if (takeAudio) { stopTakeAudio(); return; }
+    takeAudio = new Audio(URL.createObjectURL(takeResult.wav));
+    takeAudio.onended = stopTakeAudio;
+    takeAudio.play().catch(stopTakeAudio);
+    $("takeplay").textContent = "■ 멈추기";
+  });
+  $("takesave").addEventListener("click", function () {
+    if (!takeResult) return;
+    saveBlob(takeResult.wav, takeResult.name);
+    takeResult.saved = true;
+    $("takesave").textContent = "저장됨 ✓";
+    $("takehint").textContent = "‘다운로드’ 폴더에 " + takeResult.name + " 로 저장했어요.";
+  });
+  $("takecell").addEventListener("click", function () {
+    if (!takeResult) return;
+    closeTakeBox();
+    if (eraseOn) toggleErase();
+    armPlace();                            // armPlace 가 칸 고르기 상태를 연다
+    placeBuf = { buf: takeResult.buf, name: takeResult.label };
+    recNote("연주를 넣을 칸을 누르세요", "ok");
+  });
+  $("takeagain").addEventListener("click", function () {
+    confirmThen(this, "지우고 다시?", function () {
+      closeTakeBox(); takeResult = null; startTake();
+    });
+  });
+  $("takeclose").addEventListener("click", function () {
+    confirmThen(this, "저장 안 했어요 — 닫을까요?", function () {
+      closeTakeBox(); takeResult = null;
+    });
+  });
+
   /* ── 내 음악 넣기 ──
      태블릿에서는 파일을 끌어다 놓을 수가 없다.
      그래서 "음악" 을 누르고 → 넣을 칸을 누르면 → 파일 선택창이 뜬다.
      녹음(●)과 똑같은 순서라 한 번 익히면 둘 다 쓴다. */
   var placeArmed = false, placeTarget = null;
+  var placeBuf = null;                     // 연주 녹음을 칸에 넣을 때만 채워진다
   var addBtn = $("addmusic");
 
   function armPlace() {
@@ -3499,10 +3816,11 @@
     placeArmed = true;
     addBtn.dataset.on = "1";
     grid.classList.add("place");
-    recNote("음악을 넣을 칸을 누르세요", "ok");
+    recNote(placeBuf ? "연주를 넣을 칸을 누르세요" : "음악을 넣을 칸을 누르세요", "ok");
   }
   function disarmPlace() {
     placeArmed = false;
+    placeBuf = null;
     addBtn.dataset.on = "0";
     grid.classList.remove("place");
     recNoteClear();
@@ -3662,7 +3980,12 @@
       });
     });
   }
-  var idbPut = function (v) { return tx("readwrite", function (st) { return st.put(v); }); };
+  /* 저장 공간이 모자라면 브라우저가 사이트 데이터를 말없이 지울 수 있다. 처음 저장할 때 한 번 보관을 요청한다 */
+  var persistAsked = false;
+  var idbPut = function (v) {
+    if (!persistAsked && navigator.storage && navigator.storage.persist) { persistAsked = true; navigator.storage.persist().catch(function () {}); }
+    return tx("readwrite", function (st) { return st.put(v); });
+  };
   var idbDel = function (k) { return tx("readwrite", function (st) { return st.delete(k); }); };
   var idbGet = function (k) { return tx("readonly", function (st) { return st.get(k); }); };
   var idbAll = function ()  { return tx("readonly", function (st) { return st.getAll(); }); };
@@ -3675,14 +3998,17 @@
 
   function snapshot(id, name) {
     if (!pack) return null;
-    var map = [];
+    var map = [], used = new Set();
     pack.map.forEach(function (slot, key) {
       map.push([key, slot.items.map(function (it) {
+        used.add(it.path);
         return { path: it.path, loop: it.loop, worm: it.worm, label: it.label };
       })]);
     });
+    /* 지금 칸에 들어 있는 소리만 담는다. 지우거나 바꾼 소리까지 담으면
+       저장할 때마다 커져서 결국 자동 저장이 실패한다. (되돌리기용 원본은 메모리에 남아 있다) */
     var user = [];
-    userBlobs.forEach(function (b, p) { user.push([p, b]); });
+    userBlobs.forEach(function (b, p) { if (used.has(p)) user.push([p, b]); });
     return {
       id: id, name: name || pack.title, savedAt: Date.now(),
       zip: packZipBlob,

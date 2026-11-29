@@ -91,3 +91,10 @@ test('file assignment finishing after a board switch cannot write into the new b
   await began;c.pack=board();finish({});await pending;
   assert.equal(c.pack.map.size,0);assert.equal(c.decoded.size,0);assert.equal(c.userBlobs.size,0);
 });
+test('board snapshots keep only sounds still placed on the board',()=>{
+  const p=board();p.map.set('1:1:1',{i:0,items:[{path:'user/kept.wav',loop:1,worm:0,label:'kept'}]});
+  const blobs=new Map([['user/kept.wav','K'],['user/erased.wav','E']]);
+  const c=context(['snapshot'],{pack:p,userBlobs:blobs,packZipBlob:null,flipY:false});
+  assert.equal(JSON.stringify(c.snapshot('fixture','Fixture').user),JSON.stringify([['user/kept.wav','K']]));
+  assert.equal(blobs.size,2,'undo still needs the erased sound in memory');
+});

@@ -122,6 +122,31 @@
     for(var f=0;f<6;f++)playSound('fx',1,function(){airHorn(.05+f*.35);});
     var m=metrics(await ac.startRendering());assert(m.peak<1,'output exceeds sample full scale');return m;
   });
+  await check('performance recording tap hears the mix, survives panic, and stays below full scale',async function(){
+    var ac=offline(4);setBank(2);active=[0,0,0,0,null];pumpAmt=.75;
+    outGain.gain.value=0; // speaker path off: only the recording tap reaches the destination
+    attachTakeTap().connect(ac.destination);
+    for(var s=0;s<16;s++)scheduleStep(s,.05+s*.125,s);
+    for(var f=0;f<4;f++)playSound('fx',1,function(){airHorn(.05+f*.35);});
+    var paused=ac.suspend(2.5).then(function(){panicAll();playSound('drums',1,function(){kick(3,1);});return ac.resume();});
+    var render=ac.startRendering();await paused;var buf=await render;detachTakeTap();
+    var mix=metrics(buf,.05,2.45),gap=metrics(buf,2.6,2.95),after=metrics(buf,3,3.5);
+    assert(mix.peak>.01,'recording tap is silent');assert(mix.peak<1,'recording clips at full scale');
+    assert(gap.peak<1e-6,'panic did not silence the recording');assert(after.peak>.001,'recording lost after panic rebuilt the graph');
+    return {mix:mix,after:after};
+  });
+  await check('performance recording trims lead-in silence, fades edges, and rejects silence',function(){
+    offline(1);var sr=44100,b=ctx.createBuffer(2,sr*3,sr);
+    for(var c=0;c<2;c++){var d=b.getChannelData(c);for(var i=sr;i<sr*2;i++)d[i]=.5*Math.sin(2*Math.PI*440*i/sr);}
+    var t=trimTake(b);assert(t,'audible take rejected');
+    assert(t.duration>1.25&&t.duration<1.31,'trimmed length '+t.duration);
+    assert(t.getChannelData(0)[0]===0,'fade in');assert(t.getChannelData(1)[t.length-1]===0,'fade out');
+    assert(wavFromBuffer(t).length===44+t.length*4,'stereo wav size');
+    assert(trimTake(ctx.createBuffer(2,sr,sr))===null,'silent take accepted');
+    var hiss=ctx.createBuffer(1,sr,sr);hiss.getChannelData(0).fill(.001);
+    assert(trimTake(hiss)===null,'near-silent take accepted');
+    return {trimmed:t.duration};
+  });
   await check('editor source grid and stereo boundary fade',function(){
     offline(1);var b=ctx.createBuffer(2,44100,44100);b.getChannelData(0).fill(.5);b.getChannelData(1).fill(-.5);
     openEditor(b,'fixture.wav',{r:0,c:0});$('sourcebpm').value=120;$('sourcebeat').value=.1;
